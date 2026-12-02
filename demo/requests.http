@@ -1,0 +1,160 @@
+# 共享单车耗时 API —— 手动演示请求（VS Code REST Client / JetBrains HTTP Client 可直接发送）
+# 启动服务：docker compose up --build  或  uvicorn app.main:app --port 8000
+@base = http://127.0.0.1:8000
+@happy = 2026-11-15
+@race = 2026-11-16
+
+### 0. 健康检查 / 接口清单
+GET {{base}}/health
+
+GET {{base}}/
+
+### 0b. 幂等重置演示日期（重复演示前执行；会删除该日所有包）
+DELETE {{base}}/api/days/{{happy}}
+
+DELETE {{base}}/api/days/{{race}}
+
+### 1. 导入/整份替换 2026-11-15 行程 CSV（请求体即 CSV；也可用下方 multipart 方式）
+PUT {{base}}/api/days/{{happy}}/dataset
+Content-Type: text/csv; charset=utf-8
+
+rider_id,station,district,departure_at,duration_seconds
+R001,东湖站,东湖片区,2026-11-15T08:02:10Z,420
+R001,东湖站,东湖片区,2026-11-15T08:10:05Z,380
+R002,东湖站,东湖片区,2026-11-15T08:03:20Z,510
+R002,东湖站,东湖片区,2026-11-15T08:12:40Z,460
+R003,东湖站,东湖片区,2026-11-15T08:05:00Z,600
+R004,东湖站,东湖片区,2026-11-15T08:06:30Z,300
+R005,东湖站,东湖片区,2026-11-15T08:08:15Z,720
+R006,东湖站,东湖片区,2026-11-15T08:13:00Z,540
+R101,南湖站,南湖片区,2026-11-15T08:04:00Z,240
+R102,南湖站,南湖片区,2026-11-15T08:07:00Z,300
+R103,南湖站,南湖片区,2026-11-15T08:09:00Z,200
+R001,东湖站,东湖片区,2026-11-15T08:16:00Z,400
+R007,东湖站,东湖片区,2026-11-15T08:18:00Z,520
+R008,东湖站,东湖片区,2026-11-15T08:20:00Z,350
+R009,东湖站,东湖片区,2026-11-15T08:22:00Z,610
+R010,东湖站,东湖片区,2026-11-15T08:25:00Z,480
+R201,科技园站,高新片区,2026-11-15T09:01:00Z,260
+R202,科技园站,高新片区,2026-11-15T09:03:00Z,300
+R203,科技园站,高新片区,2026-11-15T09:05:00Z,340
+R204,科技园站,高新片区,2026-11-15T09:07:00Z,380
+R205,科技园站,高新片区,2026-11-15T09:09:00Z,420
+R206,科技园站,高新片区,2026-11-15T09:11:00Z,460
+R207,科技园站,高新片区,2026-11-15T09:13:00Z,500
+R301,老街站,老城片区,2026-11-15T10:32:00Z,180
+R302,老街站,老城片区,2026-11-15T10:35:00Z,220
+R303,老街站,老城片区,2026-11-15T10:38:00Z,260
+R304,老街站,老城片区,2026-11-15T10:41:00Z,300
+
+### 1b. multipart 上传等价写法（文件可使用 demo/data/day_happy_2026-11-15.csv）
+# POST {{base}}/api/days/{{happy}}/dataset/upload
+# Content-Type: multipart/form-data; boundary=----x
+#
+# ------x
+# Content-Disposition: form-data; name="file"; filename="day_happy.csv"
+# Content-Type: text/csv
+#
+# <把 demo/data/day_happy_2026-11-15.csv 内容贴这里>
+# ------x--
+
+### 1c. 查看数据日元数据 / 取回当前原始 CSV
+GET {{base}}/api/days/{{happy}}
+
+GET {{base}}/api/days/{{happy}}/dataset
+
+### 2. 试算 A：出发站 × 15 分钟（预期 total=27 retained=20 removed=7）
+POST {{base}}/api/trials
+Content-Type: application/json
+
+{"date": "{{happy}}", "location_type": "station", "bucket_minutes": 15}
+
+# 把返回的 trial_id 填到下面变量（REST Client 可用响应变量；手动则复制）
+@trialHappy = T-REPLACE_ME
+
+### 2b. 试算 B：所属片区 × 整小时
+POST {{base}}/api/trials
+Content-Type: application/json
+
+{"date": "{{happy}}", "location_type": "district", "bucket_minutes": 60}
+
+### 2c. 查询试算详情 / 某日全部试算
+GET {{base}}/api/trials/{{trialHappy}}
+
+GET {{base}}/api/days/{{happy}}/trials
+
+### 3. 签发试算 A（202，返回 package_id；制包默认约 0.5~2 秒）
+POST {{base}}/api/trials/{{trialHappy}}/issue
+
+# 或用 body 形式：
+# POST {{base}}/api/issues
+# Content-Type: application/json
+#
+# {"trial_id": "{{trialHappy}}"}
+
+@pkgHappy = PKG-20261115-REPLACE_ME
+
+### 4. 轮询签发状态，直到 status=succeeded
+GET {{base}}/api/issues/{{pkgHappy}}
+
+### 4b. 凭包号重取原件（三列 CSV）
+GET {{base}}/api/packages/{{pkgHappy}}/download
+
+GET {{base}}/api/packages/{{pkgHappy}}
+
+### 5. 同日重复签发 -> 409 DAY_ALREADY_ISSUED（每数据日仅一份）
+POST {{base}}/api/trials/{{trialHappy}}/issue
+
+### ============================================================
+### 6. 换表竞态：先导入 race v1
+PUT {{base}}/api/days/{{race}}/dataset
+Content-Type: text/csv; charset=utf-8
+
+rider_id,station,district,departure_at,duration_seconds
+RA1,甲站,甲片区,2026-11-16T08:01:00Z,300
+RA2,甲站,甲片区,2026-11-16T08:03:00Z,360
+RA3,甲站,甲片区,2026-11-16T08:05:00Z,420
+RA4,甲站,甲片区,2026-11-16T08:07:00Z,480
+RA5,甲站,甲片区,2026-11-16T08:09:00Z,540
+RB1,乙站,乙片区,2026-11-16T08:02:00Z,200
+RB2,乙站,乙片区,2026-11-16T08:06:00Z,220
+
+### 7. 对 v1 试算（先 POST /api/trials 取得 trialIdRaceV1）签发
+POST {{base}}/api/trials/T-RACE-V1-REPLACE/issue
+
+### 8. 【立即】整份替换为 v2 —— 必须在制包完成前发出（compose 默认延迟 2s）
+PUT {{base}}/api/days/{{race}}/dataset
+Content-Type: text/csv; charset=utf-8
+
+rider_id,station,district,departure_at,duration_seconds
+RA1,甲站,甲片区,2026-11-16T08:01:00Z,310
+RA2,甲站,甲片区,2026-11-16T08:03:00Z,370
+RA3,甲站,甲片区,2026-11-16T08:05:00Z,430
+RA4,甲站,甲片区,2026-11-16T08:07:00Z,490
+RA5,甲站,甲片区,2026-11-16T08:09:00Z,550
+RA6,甲站,甲片区,2026-11-16T08:11:00Z,610
+RC1,丙站,丙片区,2026-11-16T09:02:00Z,280
+RC2,丙站,丙片区,2026-11-16T09:05:00Z,320
+RC3,丙站,丙片区,2026-11-16T09:08:00Z,360
+RC4,丙站,丙片区,2026-11-16T09:11:00Z,400
+RC5,丙站,丙片区,2026-11-16T09:14:00Z,440
+RD1,丁站,丁片区,2026-11-16T10:02:00Z,150
+RD2,丁站,丁片区,2026-11-16T10:05:00Z,180
+
+### 9. 轮询旧包：应为 failed / DATASET_CHANGED_DURING_PACKAGING；下载旧包 404
+GET {{base}}/api/issues/PKG-RACE-OLD-REPLACE
+
+GET {{base}}/api/packages/PKG-RACE-OLD-REPLACE/download
+
+### 10. 基于 v2 重新试算 -> 重新签发 -> 成功下载（保留 11 / 剔除 2）
+POST {{base}}/api/trials
+Content-Type: application/json
+
+{"date": "{{race}}", "location_type": "station", "bucket_minutes": 15}
+
+### 11. 异常：日期与行内 UTC 日期不一致 -> 400 CSV_INVALID，原表不变
+PUT {{base}}/api/days/2026-11-17/dataset
+Content-Type: text/csv; charset=utf-8
+
+rider_id,station,district,departure_at,duration_seconds
+X1,错峰站,错片区,2026-11-18T08:00:00Z,120

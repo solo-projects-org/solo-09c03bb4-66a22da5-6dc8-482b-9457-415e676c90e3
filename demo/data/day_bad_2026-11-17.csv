@@ -1,0 +1,3 @@
+rider_id,station,district,departure_at,duration_seconds
+X1,错峰站,错片区,2026-11-17T08:00:00Z,120
+X2,错峰站,错片区,2026-11-16T08:00:00Z,120

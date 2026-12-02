@@ -1,0 +1,36 @@
+services:
+  bike-api:
+    build: .
+    image: bike-trial-api:1.0.0
+    container_name: bike-trial-api
+    ports:
+      - "8000:8000"
+    environment:
+      # 数据（SQLite、原始 CSV、签发包）落盘到挂载卷
+      DATA_DIR: /data
+      # 制包窗口：让“制包期间换表”在演示中稳定可复现
+      PACKAGING_DELAY_SECONDS: "2.0"
+      # 如需调整上传上限可取消下一行注释
+      # MAX_CSV_BYTES: "104857600"
+    volumes:
+      - bike-data:/data
+    restart: unless-stopped
+
+  # 可选：容器内一键跑端到端演示（含换表竞态断言）
+  #   docker compose --profile demo run --rm demo
+  demo:
+    build: .
+    image: bike-trial-api:1.0.0
+    container_name: bike-trial-demo
+    profiles: ["demo"]
+    depends_on:
+      bike-api:
+        condition: service_healthy
+    environment:
+      BASE_URL: http://bike-api:8000
+    command: ["python", "demo/demo.py"]
+    stdin_open: false
+    tty: false
+
+volumes:
+  bike-data:

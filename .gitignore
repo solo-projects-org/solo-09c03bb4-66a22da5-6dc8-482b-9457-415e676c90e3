@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# 运行期数据（SQLite / 原始 CSV / 签发包）
+/data/
+data/
+
+# 演示脚本生成的样例副本（源数据由 demo/sample_data.py 生成；
+# 但 demo/data 中随仓库附带的样例 CSV 需要保留，故不忽略 demo/data）
+!demo/data/
